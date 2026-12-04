@@ -1,0 +1,25 @@
+# Environment & Secrets (NEVER upload to GitHub)
+.env
+.env.*
+!.env.example
+!server/.env.example
+.clasprc.json
+**/.clasprc.json
+**/.clasp.json
+
+# JSON credentials / keys (keep required GAS manifest)
+*.json
+!GAS/appsscript.json
+
+# Python / Chroma DB / Build
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+ai-class-env/
+chroma_cases/
+server/chroma_cases/
+
+# OS
+.DS_Store
+Thumbs.db
