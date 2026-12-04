@@ -7,11 +7,13 @@ LangGraph 멀티 에이전트 심문 엔진과 Chroma DB 진술 색인을 제공
 from __future__ import annotations
 
 import os
+from pathlib import Path
 from typing import Any, Dict
 
 from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.staticfiles import StaticFiles
 
 from cases import list_preset_case_summaries
 from game_engine import GameSessionManager
@@ -46,6 +48,10 @@ app.add_middleware(
 )
 
 game_manager = GameSessionManager()
+
+STATIC_DIR = Path(__file__).parent / "static"
+STATIC_DIR.mkdir(parents=True, exist_ok=True)
+app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
 
 
 @app.get("/")
