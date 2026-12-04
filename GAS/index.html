@@ -1,0 +1,815 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AI 용의자 심문실 — 거짓말하는 NPC 찾기</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    @keyframes pulseBeat {
+      0%, 100% { transform: scale(1); opacity: 1; }
+      50% { transform: scale(1.22); opacity: 0.7; }
+    }
+    .heartbeat {
+      animation: pulseBeat 1s infinite ease-in-out;
+    }
+    .heartbeat-fast {
+      animation: pulseBeat 0.45s infinite ease-in-out;
+    }
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: #0f172a; }
+    ::-webkit-scrollbar-thumb { background: #334155; border-radius: 3px; }
+  </style>
+</head>
+<body class="bg-slate-950 text-slate-100 min-h-screen flex flex-col font-sans selection:bg-amber-500/30">
+
+  <!-- 상단 네비게이션 & 서버 연결 제어 바 -->
+  <header class="border-b border-slate-800 bg-slate-900/90 backdrop-blur sticky top-0 z-30">
+    <div class="max-w-7xl mx-auto px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+      <div class="flex items-center gap-3">
+        <div class="w-9 h-9 rounded-lg bg-amber-500/15 border border-amber-500/40 flex items-center justify-center text-amber-400 font-bold text-lg">
+          🔍
+        </div>
+        <div>
+          <h1 class="text-base md:text-lg font-bold tracking-tight text-slate-100">
+            AI 용의자 심문실
+          </h1>
+          <p class="text-xs text-slate-400">LangGraph 멀티 에이전트 · 거짓말 탐지 추리 수사 게임</p>
+        </div>
+      </div>
+
+      <!-- 서버 연결 상태 및 수동 제어 버튼 -->
+      <div class="flex flex-wrap items-center gap-2">
+        <span id="connBadge" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium bg-slate-800 text-slate-300 border border-slate-700">
+          <span id="connDot" class="w-2 h-2 rounded-full bg-slate-500"></span>
+          <span id="connText">연결 확인 중...</span>
+        </span>
+        <button id="btnConnect" onclick="handleConnect()" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 disabled:cursor-not-allowed transition">
+          연결하기
+        </button>
+        <button id="btnDisconnect" onclick="handleDisconnect()" disabled class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-rose-700 hover:bg-rose-600 disabled:opacity-40 disabled:cursor-not-allowed transition">
+          연결끊기
+        </button>
+        <button onclick="toggleServerConfig()" class="px-3 py-1.5 rounded-lg text-xs font-medium bg-slate-800 hover:bg-slate-700 border border-slate-700 transition">
+          서버 URL
+        </button>
+      </div>
+    </div>
+
+    <!-- 서버 URL 설정 드로어 (기본 숨김) -->
+    <div id="serverConfigPanel" class="hidden border-t border-slate-800 bg-slate-900 px-4 py-3">
+      <div class="max-w-7xl mx-auto flex flex-wrap items-center gap-2">
+        <label class="text-xs text-slate-400 font-medium">PYTHON_SERVER_URL:</label>
+        <input id="serverUrlInput" type="url" placeholder="https://your-cloud-run-url.run.app" class="flex-1 min-w-[260px] px-3 py-1.5 rounded-lg bg-slate-950 border border-slate-700 text-xs text-slate-100 focus:outline-none focus:border-amber-500" />
+        <button onclick="handleSaveServerUrl()" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-amber-500 hover:bg-amber-400 text-slate-950 transition">
+          저장 후 연결
+        </button>
+        <span id="serverConfigMsg" class="text-xs text-slate-400"></span>
+      </div>
+    </div>
+
+    <!-- 사건 선택 & 수사 시작 컨트롤 바 -->
+    <div class="border-t border-slate-800/80 bg-slate-950/70 px-4 py-2.5">
+      <div class="max-w-7xl mx-auto flex flex-wrap items-center gap-2 justify-between">
+        <div class="flex flex-wrap items-center gap-2">
+          <select id="caseSelect" class="px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-xs text-slate-100 focus:outline-none focus:border-amber-500">
+            <option value="">-- 서버 연결 후 사건 목록 불러오기 --</option>
+          </select>
+          <input id="randomThemeInput" type="text" placeholder="랜덤 사건 테마 입력 (선택)" class="hidden px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-xs text-slate-100 w-56 focus:outline-none focus:border-amber-500" />
+          <button id="btnStartCase" onclick="handleStartCase()" disabled class="px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-amber-500 hover:bg-amber-400 text-slate-950 disabled:opacity-40 disabled:cursor-not-allowed transition">
+            새 수사 시작
+          </button>
+        </div>
+
+        <div class="flex items-center gap-3">
+          <span id="turnIndicator" class="text-xs text-slate-400">남은 심문: -</span>
+          <button id="btnOpenAccuse" onclick="openAccuseModal()" disabled class="px-3.5 py-1.5 rounded-lg text-xs font-bold bg-rose-600 hover:bg-rose-500 text-white disabled:opacity-40 disabled:cursor-not-allowed transition">
+            ⚖️ 최종 범인 지목
+          </button>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <!-- 시스템 알림 배너 -->
+  <div id="toastBanner" class="hidden max-w-7xl w-full mx-auto px-4 pt-3">
+    <div id="toastInner" class="px-4 py-2.5 rounded-lg text-xs font-medium border"></div>
+  </div>
+
+  <!-- 메인 3단 수사 워크스페이스 -->
+  <main class="flex-1 max-w-7xl w-full mx-auto px-4 py-4 grid grid-cols-1 lg:grid-cols-12 gap-4">
+
+    <!-- 좌측: 사건 개요 & 용의자 프로필 카드 (3 cols) -->
+    <section class="lg:col-span-3 flex flex-col gap-3">
+      <div class="rounded-xl bg-slate-900 border border-slate-800 p-3.5">
+        <div class="flex items-center justify-between mb-2">
+          <h2 class="text-xs font-bold uppercase tracking-wider text-amber-400">사건 브리핑</h2>
+          <span id="caseStatusBadge" class="text-[11px] px-2 py-0.5 rounded bg-slate-800 text-slate-400">대기</span>
+        </div>
+        <div id="caseBriefArea" class="text-xs text-slate-400 leading-relaxed">
+          진행 중인 사건이 없습니다. 상단에서 사건을 선택하고 <span class="text-amber-400 font-semibold">새 수사 시작</span>을 눌러주세요.
+        </div>
+      </div>
+
+      <div class="rounded-xl bg-slate-900 border border-slate-800 p-3.5 flex-1">
+        <h2 class="text-xs font-bold uppercase tracking-wider text-amber-400 mb-3">용의자 명단 &amp; 생체 신호</h2>
+        <div id="suspectList" class="space-y-2.5">
+          <p class="text-xs text-slate-500 text-center py-8">수사를 시작하면 용의자 프로필과 실시간 심박수가 표시됩니다.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- 중앙: 심문실 대화창 (5 cols) -->
+    <section class="lg:col-span-5 rounded-xl bg-slate-900 border border-slate-800 flex flex-col h-[680px]">
+      <div class="px-4 py-3 border-b border-slate-800 flex items-center justify-between">
+        <div>
+          <h2 id="activeSuspectHeader" class="text-sm font-bold text-slate-100">심문실 대기 중</h2>
+          <p id="activeSuspectSub" class="text-xs text-slate-400">좌측에서 심문할 용의자를 선택하세요.</p>
+        </div>
+        <div id="activeVitals" class="hidden items-center gap-2 text-xs">
+          <span id="activeBpmBadge" class="px-2 py-1 rounded bg-slate-800 border border-slate-700 font-mono text-rose-400"></span>
+          <span id="activeStressBadge" class="px-2 py-1 rounded bg-slate-800 border border-slate-700 font-mono text-amber-400"></span>
+        </div>
+      </div>
+
+      <!-- 대화 로그 -->
+      <div id="chatLog" class="flex-1 overflow-y-auto p-4 space-y-3">
+        <div class="h-full flex flex-col items-center justify-center text-center text-slate-500 px-6">
+          <div class="text-3xl mb-2">🕵️</div>
+          <p class="text-sm font-medium text-slate-300">심문 기록이 비어 있습니다</p>
+          <p class="text-xs mt-1">사건을 시작하고 용의자를 선택한 뒤 질문이나 증거 제시를 진행해 보세요.</p>
+        </div>
+      </div>
+
+      <!-- 심문 입력 폼 -->
+      <div class="p-3 border-t border-slate-800 bg-slate-950/60 space-y-2">
+        <div class="flex items-center gap-2">
+          <label class="text-[11px] text-slate-400 whitespace-nowrap">증거 제시:</label>
+          <select id="evidencePresentSelect" disabled class="flex-1 px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-xs text-slate-200 disabled:opacity-40 focus:outline-none focus:border-amber-500">
+            <option value="">증거 제시 없음 (일반 질문)</option>
+          </select>
+        </div>
+        <div class="flex gap-2">
+          <input id="questionInput" type="text" disabled placeholder="용의자에게 던질 날카로운 질문을 입력하세요..." class="flex-1 px-3 py-2 rounded-lg bg-slate-900 border border-slate-700 text-xs text-slate-100 disabled:opacity-40 focus:outline-none focus:border-amber-500" onkeydown="if(event.key==='Enter'){handleInterrogate();}" />
+          <button id="btnAsk" onclick="handleInterrogate()" disabled class="px-4 py-2 rounded-lg text-xs font-bold bg-amber-500 hover:bg-amber-400 text-slate-950 disabled:opacity-40 disabled:cursor-not-allowed transition">
+            심문
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- 우측: 수사 수첩 (증거 + 모순 + Chroma DB 검색) (4 cols) -->
+    <section class="lg:col-span-4 flex flex-col gap-3">
+      <!-- Chroma DB 진술/증거 의미 검색 -->
+      <div class="rounded-xl bg-slate-900 border border-slate-800 p-3.5">
+        <h2 class="text-xs font-bold uppercase tracking-wider text-sky-400 mb-2">진술·증거 크로스체크 검색 (Chroma DB)</h2>
+        <div class="flex gap-1.5">
+          <input id="searchQueryInput" type="text" disabled placeholder="예: 10시 12분, 민트, 카드키..." class="flex-1 px-2.5 py-1.5 rounded-lg bg-slate-950 border border-slate-700 text-xs text-slate-100 disabled:opacity-40 focus:outline-none focus:border-sky-500" onkeydown="if(event.key==='Enter'){handleSearchEvidence();}" />
+          <button id="btnSearchEvidence" onclick="handleSearchEvidence()" disabled class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-sky-600 hover:bg-sky-500 disabled:opacity-40 disabled:cursor-not-allowed transition">
+            검색
+          </button>
+        </div>
+        <div id="searchResultArea" class="mt-2.5 space-y-1.5 max-h-36 overflow-y-auto text-xs text-slate-500">
+          검색 결과가 여기에 표시됩니다.
+        </div>
+      </div>
+
+      <!-- 포착된 모순 -->
+      <div class="rounded-xl bg-slate-900 border border-slate-800 p-3.5">
+        <div class="flex items-center justify-between mb-2">
+          <h2 class="text-xs font-bold uppercase tracking-wider text-rose-400">포착된 진술 모순</h2>
+          <span id="contradictionCount" class="text-[11px] font-mono text-rose-300">0건</span>
+        </div>
+        <div id="contradictionList" class="space-y-2 max-h-40 overflow-y-auto text-xs text-slate-500">
+          아직 포착된 진술 모순이 없습니다.
+        </div>
+      </div>
+
+      <!-- 확보 증거 & 해금 단서 -->
+      <div class="rounded-xl bg-slate-900 border border-slate-800 p-3.5 flex-1">
+        <div class="flex items-center justify-between mb-2">
+          <h2 class="text-xs font-bold uppercase tracking-wider text-amber-400">수사 수첩 (증거 · 단서)</h2>
+          <span id="evidenceCount" class="text-[11px] font-mono text-slate-400">0건</span>
+        </div>
+        <div id="evidenceList" class="space-y-2 max-h-72 overflow-y-auto text-xs text-slate-500">
+          확보된 증거가 없습니다. 수사를 시작하면 현장 감식 자료가 기록됩니다.
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- 최종 범인 지목 모달 -->
+  <div id="accuseModal" class="hidden fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="w-full max-w-lg rounded-2xl bg-slate-900 border border-slate-700 p-5 shadow-2xl space-y-4">
+      <div class="flex items-center justify-between">
+        <h3 class="text-base font-bold text-rose-400">⚖️ 최종 범인 지목 및 기소장 작성</h3>
+        <button onclick="closeAccuseModal()" class="text-slate-400 hover:text-slate-200 text-sm">✕</button>
+      </div>
+
+      <div>
+        <label class="block text-xs font-semibold text-slate-300 mb-1.5">범인으로 지목할 용의자</label>
+        <select id="accuseSuspectSelect" class="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-xs text-slate-100"></select>
+      </div>
+
+      <div>
+        <label class="block text-xs font-semibold text-slate-300 mb-1.5">제출할 핵심 증거 (복수 선택 가능)</label>
+        <div id="accuseEvidenceCheckboxes" class="space-y-1.5 max-h-32 overflow-y-auto p-2 rounded-lg bg-slate-950 border border-slate-800 text-xs"></div>
+      </div>
+
+      <div>
+        <label class="block text-xs font-semibold text-slate-300 mb-1.5">추리 근거 (왜 이 사람이 범인인가요?)</label>
+        <textarea id="accuseReasoningInput" rows="3" placeholder="거짓 알리바이와 증거/목격담 사이의 핵심 모순을 정리해 주세요..." class="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-xs text-slate-100 focus:outline-none focus:border-rose-500"></textarea>
+      </div>
+
+      <div class="flex justify-end gap-2 pt-1">
+        <button onclick="closeAccuseModal()" class="px-3.5 py-2 rounded-lg text-xs bg-slate-800 hover:bg-slate-700">취소</button>
+        <button id="btnSubmitAccuse" onclick="handleSubmitAccuse()" class="px-4 py-2 rounded-lg text-xs font-bold bg-rose-600 hover:bg-rose-500 text-white">최종 기소 제출</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 최종 판결 & 사건 진상 리플레이 모달 -->
+  <div id="verdictModal" class="hidden fixed inset-0 z-50 bg-slate-950/90 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="w-full max-w-2xl rounded-2xl bg-slate-900 border border-slate-700 p-6 shadow-2xl max-h-[90vh] overflow-y-auto space-y-4">
+      <div id="verdictContent"></div>
+      <div class="flex justify-end">
+        <button onclick="closeVerdictModal()" class="px-4 py-2 rounded-lg text-xs font-semibold bg-amber-500 hover:bg-amber-400 text-slate-950">확인</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const appState = {
+      connectionStatus: 'disconnected',
+      cases: [],
+      session: null,
+      selectedSuspectId: null,
+      busy: false
+    };
+
+    function escapeHtml(str) {
+      return String(str || '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
+
+    function showToast(message, type) {
+      const banner = document.getElementById('toastBanner');
+      const inner = document.getElementById('toastInner');
+      if (!message) {
+        banner.classList.add('hidden');
+        return;
+      }
+      const styles = {
+        success: 'bg-emerald-950/80 border-emerald-700 text-emerald-200',
+        error: 'bg-rose-950/80 border-rose-700 text-rose-200',
+        info: 'bg-slate-900 border-amber-500/50 text-amber-200'
+      };
+      inner.className = 'px-4 py-2.5 rounded-lg text-xs font-medium border ' + (styles[type] || styles.info);
+      inner.textContent = message;
+      banner.classList.remove('hidden');
+    }
+
+    function runGas(fnName, args) {
+      return new Promise((resolve, reject) => {
+        if (typeof google === 'undefined' || !google.script || !google.script.run) {
+          reject(new Error('Google Apps Script 환경(google.script.run)에서 실행해 주세요.'));
+          return;
+        }
+        let runner = google.script.run
+          .withSuccessHandler(resolve)
+          .withFailureHandler((err) => reject(new Error(err && err.message ? err.message : String(err))));
+        runner[fnName].apply(runner, args || []);
+      });
+    }
+
+    function updateConnectionUI(status, messageText) {
+      appState.connectionStatus = status;
+      const dot = document.getElementById('connDot');
+      const text = document.getElementById('connText');
+      const btnConnect = document.getElementById('btnConnect');
+      const btnDisconnect = document.getElementById('btnDisconnect');
+      const btnStartCase = document.getElementById('btnStartCase');
+
+      if (status === 'connected') {
+        dot.className = 'w-2 h-2 rounded-full bg-emerald-400';
+        text.textContent = messageText || '연결됨';
+        btnConnect.disabled = true;
+        btnDisconnect.disabled = false;
+        btnStartCase.disabled = false;
+      } else if (status === 'error') {
+        dot.className = 'w-2 h-2 rounded-full bg-rose-500';
+        text.textContent = messageText || '연결 오류';
+        btnConnect.disabled = false;
+        btnDisconnect.disabled = true;
+        btnStartCase.disabled = true;
+      } else {
+        dot.className = 'w-2 h-2 rounded-full bg-slate-500';
+        text.textContent = messageText || '연결 끊김';
+        btnConnect.disabled = false;
+        btnDisconnect.disabled = true;
+        btnStartCase.disabled = true;
+      }
+    }
+
+    function toggleServerConfig() {
+      const panel = document.getElementById('serverConfigPanel');
+      panel.classList.toggle('hidden');
+      if (!panel.classList.contains('hidden')) {
+        runGas('getServerConfig').then((cfg) => {
+          document.getElementById('serverUrlInput').value = cfg.url || '';
+        }).catch(() => {});
+      }
+    }
+
+    async function handleSaveServerUrl() {
+      const urlVal = document.getElementById('serverUrlInput').value.trim();
+      const msgEl = document.getElementById('serverConfigMsg');
+      msgEl.textContent = '저장 중...';
+      try {
+        await runGas('savePythonServerUrl', [urlVal]);
+        msgEl.textContent = '저장 완료';
+        await handleConnect();
+      } catch (err) {
+        msgEl.textContent = '오류: ' + err.message;
+      }
+    }
+
+    async function handleConnect() {
+      updateConnectionUI('disconnected', '연결 확인 중...');
+      try {
+        const res = await runGas('connectPythonServer');
+        if (res && res.connected) {
+          const llmNote = res.geminiConfigured ? 'Gemini OK' : 'API키 미설정';
+          updateConnectionUI('connected', '연결됨 (' + res.latencyMs + 'ms · ' + llmNote + ')');
+          showToast(res.message, 'success');
+          await loadCaseOptions();
+        } else {
+          const st = res && res.status === 'disconnected' ? 'disconnected' : 'error';
+          updateConnectionUI(st, st === 'error' ? '연결 실패' : 'URL 미설정');
+          showToast((res && res.message) || '서버 연결에 실패했습니다.', 'error');
+        }
+      } catch (err) {
+        updateConnectionUI('error', '연결 오류');
+        showToast(err.message, 'error');
+      }
+    }
+
+    function handleDisconnect() {
+      updateConnectionUI('disconnected', '수동 연결 해제됨');
+      appState.cases = [];
+      renderCaseSelect();
+      showToast('Python 서버 연결을 해제했습니다.', 'info');
+    }
+
+    async function loadCaseOptions() {
+      try {
+        const res = await runGas('fetchCaseList');
+        if (res && res.success && res.data && Array.isArray(res.data.cases)) {
+          appState.cases = res.data.cases;
+          renderCaseSelect();
+        }
+      } catch (err) {
+        showToast('사건 목록 불러오기 실패: ' + err.message, 'error');
+      }
+    }
+
+    function renderCaseSelect() {
+      const select = document.getElementById('caseSelect');
+      select.innerHTML = '';
+      if (!appState.cases.length) {
+        const opt = document.createElement('option');
+        opt.value = '';
+        opt.textContent = '-- 서버 연결 후 사건 목록 불러오기 --';
+        select.appendChild(opt);
+        return;
+      }
+      appState.cases.forEach((c) => {
+        const opt = document.createElement('option');
+        opt.value = c.id;
+        opt.textContent = '[' + c.difficulty + '] ' + c.title;
+        select.appendChild(opt);
+      });
+      const randOpt = document.createElement('option');
+      randOpt.value = 'random';
+      randOpt.textContent = '[AI 랜덤 생성] 매 판 새로운 미스터리 사건';
+      select.appendChild(randOpt);
+    }
+
+    document.getElementById('caseSelect').addEventListener('change', (e) => {
+      const themeInput = document.getElementById('randomThemeInput');
+      if (e.target.value === 'random') {
+        themeInput.classList.remove('hidden');
+      } else {
+        themeInput.classList.add('hidden');
+      }
+    });
+
+    async function handleStartCase() {
+      if (appState.connectionStatus !== 'connected') {
+        showToast('먼저 Python 서버와 연결해 주세요.', 'error');
+        return;
+      }
+      const caseId = document.getElementById('caseSelect').value;
+      if (!caseId) {
+        showToast('사건을 선택해 주세요.', 'error');
+        return;
+      }
+      const customTheme = document.getElementById('randomThemeInput').value.trim();
+      const btn = document.getElementById('btnStartCase');
+      btn.disabled = true;
+      btn.textContent = caseId === 'random' ? 'AI 사건 생성 중...' : '수사 개시 중...';
+
+      try {
+        const res = await runGas('startInvestigation', [caseId, customTheme]);
+        if (!res || !res.success) {
+          throw new Error((res && res.error) || '사건 시작에 실패했습니다.');
+        }
+        appState.session = res.data.session;
+        appState.selectedSuspectId = appState.session.suspects.length ? appState.session.suspects[0].id : null;
+        document.getElementById('searchResultArea').textContent = '검색 결과가 여기에 표시됩니다.';
+        renderAll();
+        showToast('새 수사가 시작되었습니다! 용의자들의 알리바이에서 모순을 찾아내세요.', 'info');
+      } catch (err) {
+        showToast(err.message, 'error');
+      } finally {
+        btn.disabled = appState.connectionStatus !== 'connected';
+        btn.textContent = '새 수사 시작';
+      }
+    }
+
+    function selectSuspect(suspectId) {
+      appState.selectedSuspectId = suspectId;
+      renderAll();
+    }
+
+    async function handleInterrogate() {
+      if (appState.busy || !appState.session || appState.session.status !== 'active') return;
+      if (!appState.selectedSuspectId) {
+        showToast('심문할 용의자를 먼저 선택해 주세요.', 'error');
+        return;
+      }
+      const input = document.getElementById('questionInput');
+      const question = input.value.trim();
+      if (!question) return;
+
+      const evidenceId = document.getElementById('evidencePresentSelect').value || null;
+      appState.busy = true;
+      const btnAsk = document.getElementById('btnAsk');
+      btnAsk.disabled = true;
+      btnAsk.textContent = '심문 중...';
+
+      try {
+        const res = await runGas('interrogateSuspect', [
+          appState.session.session_id,
+          appState.selectedSuspectId,
+          question,
+          evidenceId
+        ]);
+        if (!res || !res.success) {
+          throw new Error((res && res.error) || '심문 요청이 실패했습니다.');
+        }
+        appState.session = res.data.session;
+        input.value = '';
+        document.getElementById('evidencePresentSelect').value = '';
+        renderAll();
+
+        const turn = res.data.turn_result || {};
+        if (turn.contradiction_found) {
+          showToast('🚨 진술 모순 포착! ' + (turn.contradiction_summary || ''), 'error');
+        } else if (turn.new_clue_unlocked) {
+          showToast('💡 새로운 단서 확보: ' + (turn.new_clue_title || ''), 'success');
+        } else {
+          showToast('', 'info');
+        }
+      } catch (err) {
+        showToast(err.message, 'error');
+      } finally {
+        appState.busy = false;
+        btnAsk.textContent = '심문';
+        renderControlsState();
+      }
+    }
+
+    async function handleSearchEvidence() {
+      if (!appState.session) return;
+      const query = document.getElementById('searchQueryInput').value.trim();
+      if (!query) return;
+      const area = document.getElementById('searchResultArea');
+      area.textContent = 'Chroma DB 검색 중...';
+
+      try {
+        const res = await runGas('searchSessionEvidence', [appState.session.session_id, query]);
+        if (!res || !res.success) {
+          throw new Error((res && res.error) || '검색 실패');
+        }
+        const matches = (res.data && res.data.matches) || [];
+        if (!matches.length) {
+          area.textContent = '일치하는 진술이나 증거 기록이 없습니다.';
+          return;
+        }
+        area.innerHTML = matches.map((m) => (
+          '<div class="p-2 rounded bg-slate-950 border border-slate-800 text-slate-300">' +
+            '<div class="text-[10px] text-sky-400 font-semibold mb-0.5">' +
+              escapeHtml((m.metadata && (m.metadata.suspect_name || m.metadata.source)) || '수사 기록') +
+            '</div>' +
+            '<div>' + escapeHtml(m.content) + '</div>' +
+          '</div>'
+        )).join('');
+      } catch (err) {
+        area.textContent = '검색 오류: ' + err.message;
+      }
+    }
+
+    function openAccuseModal() {
+      if (!appState.session) return;
+      const select = document.getElementById('accuseSuspectSelect');
+      select.innerHTML = appState.session.suspects.map((s) => (
+        '<option value="' + escapeHtml(s.id) + '">' + escapeHtml(s.name + ' (' + s.role + ')') + '</option>'
+      )).join('');
+
+      const evBox = document.getElementById('accuseEvidenceCheckboxes');
+      evBox.innerHTML = appState.session.evidences.map((ev) => (
+        '<label class="flex items-start gap-2 cursor-pointer text-slate-300">' +
+          '<input type="checkbox" value="' + escapeHtml(ev.id) + '" class="mt-0.5 accent-rose-500" />' +
+          '<span><strong class="text-amber-400">[' + escapeHtml(ev.id) + ']</strong> ' + escapeHtml(ev.title) + '</span>' +
+        '</label>'
+      )).join('');
+
+      document.getElementById('accuseReasoningInput').value = '';
+      document.getElementById('accuseModal').classList.remove('hidden');
+    }
+
+    function closeAccuseModal() {
+      document.getElementById('accuseModal').classList.add('hidden');
+    }
+
+    async function handleSubmitAccuse() {
+      if (!appState.session) return;
+      const suspectId = document.getElementById('accuseSuspectSelect').value;
+      const reasoning = document.getElementById('accuseReasoningInput').value.trim();
+      if (!reasoning) {
+        showToast('추리 근거를 입력해 주세요.', 'error');
+        return;
+      }
+      const checked = Array.from(
+        document.querySelectorAll('#accuseEvidenceCheckboxes input[type="checkbox"]:checked')
+      ).map((el) => el.value);
+
+      const btn = document.getElementById('btnSubmitAccuse');
+      btn.disabled = true;
+      btn.textContent = '판결 심사 중...';
+
+      try {
+        const res = await runGas('accuseFinalSuspect', [
+          appState.session.session_id,
+          suspectId,
+          reasoning,
+          checked
+        ]);
+        if (!res || !res.success) {
+          throw new Error((res && res.error) || '기소 처리 실패');
+        }
+        appState.session = res.data.session;
+        closeAccuseModal();
+        renderAll();
+        renderVerdictModal(res.data.verdict);
+      } catch (err) {
+        showToast(err.message, 'error');
+      } finally {
+        btn.disabled = false;
+        btn.textContent = '최종 기소 제출';
+      }
+    }
+
+    function renderVerdictModal(v) {
+      if (!v) return;
+      const isWin = Boolean(v.is_correct);
+      const headerCls = isWin ? 'text-emerald-400' : 'text-rose-400';
+      const bannerTitle = isWin ? '🎉 사건 해결! 진짜 범인을 검거했습니다!' : '❌ 검거 실패! 진짜 범인을 놓쳤습니다.';
+
+      const secretsHtml = (v.all_secrets || []).map((item) => (
+        '<div class="p-2.5 rounded-lg bg-slate-950 border ' + (item.is_culprit ? 'border-rose-600/70' : 'border-slate-800') + '">' +
+          '<div class="flex items-center justify-between text-xs font-bold mb-1">' +
+            '<span>' + escapeHtml(item.name) + ' (' + escapeHtml(item.role) + ')</span>' +
+            '<span class="' + (item.is_culprit ? 'text-rose-400' : 'text-slate-400') + '">' +
+              (item.is_culprit ? '진짜 범인' : '무죄') +
+            '</span>' +
+          '</div>' +
+          '<p class="text-xs text-slate-300">' + escapeHtml(item.secret) + '</p>' +
+        '</div>'
+      )).join('');
+
+      document.getElementById('verdictContent').innerHTML =
+        '<div class="space-y-4">' +
+          '<div>' +
+            '<h3 class="text-lg font-extrabold ' + headerCls + '">' + bannerTitle + '</h3>' +
+            '<p class="text-xs text-slate-400 mt-1">지목: ' + escapeHtml(v.accused_suspect_name) + ' · 진짜 범인: <strong class="text-slate-100">' + escapeHtml(v.true_culprit_name) + '</strong></p>' +
+          '</div>' +
+          '<div class="grid grid-cols-2 gap-3">' +
+            '<div class="p-3 rounded-xl bg-slate-950 border border-slate-800 text-center">' +
+              '<div class="text-[11px] text-slate-400">탐정 등급</div>' +
+              '<div class="text-2xl font-black text-amber-400">' + escapeHtml(v.rank) + '</div>' +
+            '</div>' +
+            '<div class="p-3 rounded-xl bg-slate-950 border border-slate-800 text-center">' +
+              '<div class="text-[11px] text-slate-400">추리 논리 점수</div>' +
+              '<div class="text-2xl font-black text-sky-400">' + escapeHtml(v.reasoning_score) + ' / 100</div>' +
+            '</div>' +
+          '</div>' +
+          '<div class="p-3.5 rounded-xl bg-slate-950 border border-slate-800 text-xs text-slate-200 leading-relaxed">' +
+            '<div class="font-bold text-amber-400 mb-1">수사본부장 총평</div>' +
+            escapeHtml(v.feedback) +
+          '</div>' +
+          '<div class="p-3.5 rounded-xl bg-slate-950 border border-amber-500/30 text-xs text-slate-200 leading-relaxed">' +
+            '<div class="font-bold text-amber-400 mb-1">사건 전말</div>' +
+            escapeHtml(v.truth_summary) +
+            '<div class="mt-2 pt-2 border-t border-slate-800 text-rose-300"><strong>핵심 모순:</strong> ' + escapeHtml(v.key_contradiction) + '</div>' +
+          '</div>' +
+          '<div class="space-y-2">' +
+            '<div class="text-xs font-bold text-slate-300">용의자별 숨겨진 비밀 공개</div>' +
+            secretsHtml +
+          '</div>' +
+        '</div>';
+
+      document.getElementById('verdictModal').classList.remove('hidden');
+    }
+
+    function closeVerdictModal() {
+      document.getElementById('verdictModal').classList.add('hidden');
+    }
+
+    function renderControlsState() {
+      const s = appState.session;
+      const active = Boolean(s && s.status === 'active');
+      const hasTurns = Boolean(s && s.turns_used < s.max_turns);
+
+      document.getElementById('questionInput').disabled = !active || !hasTurns || appState.busy;
+      document.getElementById('evidencePresentSelect').disabled = !active || !hasTurns || appState.busy;
+      document.getElementById('btnAsk').disabled = !active || !hasTurns || appState.busy;
+      document.getElementById('btnOpenAccuse').disabled = !s || s.status !== 'active';
+      document.getElementById('searchQueryInput').disabled = !s;
+      document.getElementById('btnSearchEvidence').disabled = !s;
+
+      const turnEl = document.getElementById('turnIndicator');
+      if (!s) {
+        turnEl.textContent = '남은 심문: -';
+      } else {
+        const rem = Math.max(0, s.max_turns - s.turns_used);
+        turnEl.textContent = '남은 심문: ' + rem + ' / ' + s.max_turns + '턴';
+      }
+    }
+
+    function renderAll() {
+      renderControlsState();
+      const s = appState.session;
+      if (!s) return;
+
+      const statusBadge = document.getElementById('caseStatusBadge');
+      if (s.status === 'solved') {
+        statusBadge.className = 'text-[11px] px-2 py-0.5 rounded bg-emerald-900/60 text-emerald-300';
+        statusBadge.textContent = '해결 완료';
+      } else if (s.status === 'failed') {
+        statusBadge.className = 'text-[11px] px-2 py-0.5 rounded bg-rose-900/60 text-rose-300';
+        statusBadge.textContent = '검거 실패';
+      } else {
+        statusBadge.className = 'text-[11px] px-2 py-0.5 rounded bg-amber-500/20 text-amber-300';
+        statusBadge.textContent = '수사 진행중';
+      }
+
+      document.getElementById('caseBriefArea').innerHTML =
+        '<div class="font-bold text-slate-100 text-sm mb-1">' + escapeHtml(s.title) + '</div>' +
+        '<div class="text-[11px] text-amber-300/90 mb-2">' + escapeHtml(s.location) + ' · ' + escapeHtml(s.incident_time) + '</div>' +
+        '<p class="text-xs text-slate-300 leading-relaxed">' + escapeHtml(s.synopsis) + '</p>';
+
+      const listEl = document.getElementById('suspectList');
+      listEl.innerHTML = s.suspects.map((sus) => {
+        const selected = sus.id === appState.selectedSuspectId;
+        const highStress = sus.stress >= 65 || sus.heart_rate >= 110;
+        const barColor = sus.stress >= 70 ? 'bg-rose-500' : (sus.stress >= 40 ? 'bg-amber-400' : 'bg-emerald-400');
+        return (
+          '<button onclick="selectSuspect(\'' + escapeHtml(sus.id) + '\')" class="w-full text-left p-3 rounded-xl border transition ' +
+            (selected ? 'bg-slate-800/90 border-amber-500 shadow-lg shadow-amber-500/10' : 'bg-slate-950/70 border-slate-800 hover:border-slate-700') + '">' +
+            '<div class="flex items-center justify-between">' +
+              '<div>' +
+                '<div class="text-sm font-bold text-slate-100">' + escapeHtml(sus.name) + ' <span class="text-[11px] font-normal text-slate-400">(' + sus.age + ')</span></div>' +
+                '<div class="text-[11px] text-amber-400/90">' + escapeHtml(sus.role) + '</div>' +
+              '</div>' +
+              '<div class="text-right">' +
+                '<div class="text-xs font-mono font-bold ' + (highStress ? 'text-rose-400' : 'text-emerald-400') + '">' +
+                  '<span class="inline-block ' + (highStress ? 'heartbeat-fast' : 'heartbeat') + '">♥</span> ' + sus.heart_rate + ' BPM' +
+                '</div>' +
+                '<div class="text-[10px] text-slate-400">심문 ' + sus.interrogated_count + '회</div>' +
+              '</div>' +
+            '</div>' +
+            '<div class="mt-2">' +
+              '<div class="flex justify-between text-[10px] text-slate-400 mb-0.5"><span>스트레스</span><span>' + sus.stress + '%</span></div>' +
+              '<div class="w-full h-1.5 rounded-full bg-slate-800 overflow-hidden">' +
+                '<div class="h-full ' + barColor + ' transition-all duration-500" style="width:' + sus.stress + '%"></div>' +
+              '</div>' +
+            '</div>' +
+            '<p class="mt-2 text-[11px] text-slate-400 line-clamp-2">“' + escapeHtml(sus.alibi_claim) + '”</p>' +
+          '</button>'
+        );
+      }).join('');
+
+      const activeSus = s.suspects.find((x) => x.id === appState.selectedSuspectId) || s.suspects[0];
+      if (activeSus) {
+        document.getElementById('activeSuspectHeader').textContent = activeSus.name + ' (' + activeSus.role + ') 심문실';
+        document.getElementById('activeSuspectSub').textContent = activeSus.public_bio;
+        const vitals = document.getElementById('activeVitals');
+        vitals.classList.remove('hidden');
+        vitals.classList.add('flex');
+        document.getElementById('activeBpmBadge').textContent = '♥ ' + activeSus.heart_rate + ' BPM';
+        document.getElementById('activeStressBadge').textContent = '스트레스 ' + activeSus.stress + '%';
+
+        const turns = (s.transcripts && s.transcripts[activeSus.id]) || [];
+        const chatEl = document.getElementById('chatLog');
+        if (!turns.length) {
+          chatEl.innerHTML =
+            '<div class="p-3.5 rounded-xl bg-slate-950/70 border border-slate-800 text-xs text-slate-300 space-y-1.5">' +
+              '<div class="font-bold text-amber-400">초기 진술 (알리바이 주장)</div>' +
+              '<p>“' + escapeHtml(activeSus.alibi_claim) + '”</p>' +
+              '<p class="text-[11px] text-slate-500 pt-1">아래 입력창에 질문을 입력하거나 증거를 제시해 심문을 시작하세요.</p>' +
+            '</div>';
+        } else {
+          chatEl.innerHTML = turns.map((t) => {
+            if (t.role === 'detective') {
+              const evTag = t.presented_evidence_id
+                ? '<div class="text-[10px] text-amber-950 bg-amber-300 inline-block px-1.5 py-0.5 rounded font-bold mb-1">📎 증거 제시: ' + escapeHtml(t.presented_evidence_id) + '</div>'
+                : '';
+              return (
+                '<div class="flex justify-end">' +
+                  '<div class="max-w-[85%] rounded-2xl rounded-tr-sm bg-amber-500/20 border border-amber-500/40 px-3.5 py-2.5 text-xs text-slate-100">' +
+                    evTag +
+                    '<div>' + escapeHtml(t.content) + '</div>' +
+                  '</div>' +
+                '</div>'
+              );
+            }
+            if (t.role === 'suspect') {
+              return (
+                '<div class="flex justify-start">' +
+                  '<div class="max-w-[88%] rounded-2xl rounded-tl-sm bg-slate-800 border ' + (t.contradiction_found ? 'border-rose-500' : 'border-slate-700') + ' px-3.5 py-2.5 text-xs text-slate-100">' +
+                    '<div class="flex items-center justify-between gap-3 mb-1 text-[10px] text-slate-400">' +
+                      '<span class="font-bold text-slate-200">' + escapeHtml(activeSus.name) + '</span>' +
+                      '<span class="font-mono text-rose-400">♥ ' + (t.heart_rate || '-') + ' BPM · 스트레스 ' + (t.stress || '-') + '%</span>' +
+                    '</div>' +
+                    '<div class="leading-relaxed">' + escapeHtml(t.content) + '</div>' +
+                  '</div>' +
+                '</div>'
+              );
+            }
+            return (
+              '<div class="px-3 py-2 rounded-lg text-[11px] border ' +
+                (t.contradiction_found ? 'bg-rose-950/60 border-rose-700 text-rose-200' : 'bg-slate-950 border-slate-800 text-sky-300') + '">' +
+                '<strong>[거울 뒤 분석관 메모]</strong> ' + escapeHtml(t.content) +
+              '</div>'
+            );
+          }).join('');
+          chatEl.scrollTop = chatEl.scrollHeight;
+        }
+      }
+
+      const evSelect = document.getElementById('evidencePresentSelect');
+      const prevSelectedEv = evSelect.value;
+      evSelect.innerHTML = '<option value="">증거 제시 없음 (일반 질문)</option>' +
+        s.evidences.map((ev) => (
+          '<option value="' + escapeHtml(ev.id) + '">[' + escapeHtml(ev.id) + '] ' + escapeHtml(ev.title) + '</option>'
+        )).join('');
+      evSelect.value = prevSelectedEv;
+
+      document.getElementById('evidenceCount').textContent = s.evidences.length + '건';
+      document.getElementById('evidenceList').innerHTML = s.evidences.map((ev) => (
+        '<div class="p-2.5 rounded-lg bg-slate-950 border ' + (ev.is_unlocked_during_play ? 'border-emerald-600/60' : 'border-slate-800') + '">' +
+          '<div class="flex items-center justify-between gap-2 mb-1">' +
+            '<span class="font-bold text-amber-400">[' + escapeHtml(ev.id) + '] ' + escapeHtml(ev.title) + '</span>' +
+            (ev.is_unlocked_during_play ? '<span class="text-[10px] px-1.5 py-0.5 rounded bg-emerald-900/70 text-emerald-300">신규 단서</span>' : '') +
+          '</div>' +
+          '<p class="text-slate-300 leading-relaxed">' + escapeHtml(ev.detail) + '</p>' +
+          '<div class="text-[10px] text-slate-500 mt-1">출처: ' + escapeHtml(ev.source) + '</div>' +
+        '</div>'
+      )).join('');
+
+      document.getElementById('contradictionCount').textContent = s.contradictions.length + '건';
+      const conEl = document.getElementById('contradictionList');
+      if (!s.contradictions.length) {
+        conEl.innerHTML = '<span class="text-slate-500">아직 포착된 진술 모순이 없습니다.</span>';
+      } else {
+        conEl.innerHTML = s.contradictions.map((c) => (
+          '<div class="p-2.5 rounded-lg bg-rose-950/50 border border-rose-700/70 text-rose-100">' +
+            '<div class="text-[10px] font-bold text-rose-300 mb-0.5">턴 ' + c.turn_number + ' · ' + escapeHtml(c.suspect_name) + '</div>' +
+            '<div>' + escapeHtml(c.summary) + '</div>' +
+          '</div>'
+        )).join('');
+      }
+    }
+
+    window.addEventListener('DOMContentLoaded', () => {
+      handleConnect();
+    });
+  </script>
+</body>
+</html>
