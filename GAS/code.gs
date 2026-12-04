@@ -51,9 +51,19 @@ function doPost(e) {
   }
 }
 
+const DEFAULT_CLOUD_RUN_URL_ = 'https://interrogation-game-2qyloliaqa-uc.a.run.app';
+
 function getPythonServerUrl_() {
-  const saved = PropertiesService.getScriptProperties().getProperty('PYTHON_SERVER_URL');
-  return saved ? saved.trim().replace(/\/+$/, '') : '';
+  const props = PropertiesService.getScriptProperties();
+  const saved = props.getProperty('PYTHON_SERVER_URL');
+  if (saved && saved.trim()) {
+    return saved.trim().replace(/\/+$/, '');
+  }
+  if (DEFAULT_CLOUD_RUN_URL_) {
+    props.setProperty('PYTHON_SERVER_URL', DEFAULT_CLOUD_RUN_URL_);
+    return DEFAULT_CLOUD_RUN_URL_;
+  }
+  return '';
 }
 
 function getServerConfig() {
