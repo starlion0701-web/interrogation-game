@@ -1,0 +1,63 @@
+name: Deploy AI Interrogation Room to Cloud Run
+
+on:
+  push:
+    branches: ["main"]
+    paths:
+      - "server/**"
+      - ".github/workflows/deploy-cloudrun.yml"
+  workflow_dispatch:
+
+env:
+  PROJECT_ID: gen-lang-client-0454473388
+  REGION: us-central1
+  SERVICE_NAME: interrogation-game
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Authenticate to Google Cloud
+        uses: google-github-actions/auth@v2
+        with:
+          credentials_json: ${{ secrets.GCP_SA_KEY }}
+
+      - name: Deploy to Cloud Run
+        id: deploy
+        uses: google-github-actions/deploy-cloudrun@v2
+        with:
+          service: ${{ env.SERVICE_NAME }}
+          region: ${{ env.REGION }}
+          source: ./server
+          flags: >-
+            --allow-unauthenticated
+            --memory=1Gi
+            --cpu=1
+            --timeout=120
+          env_vars: >-
+            GEMINI_API_KEY=${{ secrets.GEMINI_API_KEY }},
+            GOOGLE_API_KEY=${{ secrets.GEMINI_API_KEY }},
+            GOOGLE_LLM_MODEL=gemini-2.5-flash,
+            GOOGLE_EMBEDDING_MODEL=models/text-embedding-004
+
+      - name: Smoke Test (/health)
+        run: |
+          SERVICE_URL="${{ steps.deploy.outputs.url }}"
+          STATUS=$(curl -s -o /dev/null -w "%{http_code}" "${SERVICE_URL}/health")
+          echo "Health check HTTP status: ${STATUS}"
+          if [ "${STATUS}" != "200" ]; then
+            echo "Deployment smoke test failed!"
+            exit 1
+          fi
+
+      - name: Register URL to GAS Properties
+        if: ${{ secrets.GAS_WEBHOOK_URL != '' }}
+        run: |
+          SERVICE_URL="${{ steps.deploy.outputs.url }}"
+          curl -sS -X POST -L \
+            -H "Content-Type: application/json" \
+            -d '{"serviceName": "interrogation-game", "serviceUrl": "'"$SERVICE_URL"'"}' \
+            "${{ secrets.GAS_WEBHOOK_URL }}"
