@@ -11,7 +11,7 @@ from langchain_google_genai import ChatGoogleGenerativeAI
 
 from models import CaseDefinition, CaseSummary, EvidenceItem, SuspectProfile
 
-DEFAULT_LLM_MODEL = os.getenv("GOOGLE_LLM_MODEL", "gemini-2.5-flash")
+DEFAULT_LLM_MODEL = os.getenv("GOOGLE_LLM_MODEL", "gemini-3.5-flash-lite")
 
 
 PRESET_CASES: Dict[str, CaseDefinition] = {
@@ -264,7 +264,6 @@ def generate_random_case(custom_theme: Optional[str] = None) -> CaseDefinition:
     generated.difficulty = "랜덤"
     generated.max_turns = 12
 
-    # 정확히 1명만 범인이 되도록 안전장치 보장
     culprits = [s for s in generated.suspects if s.is_culprit]
     if len(culprits) != 1 and generated.suspects:
         for idx, suspect in enumerate(generated.suspects):

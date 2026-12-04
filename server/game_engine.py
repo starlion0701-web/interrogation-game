@@ -33,7 +33,22 @@ load_dotenv()
 
 logger = logging.getLogger(__name__)
 
-DEFAULT_LLM_MODEL = os.getenv("GOOGLE_LLM_MODEL", "gemini-2.5-flash")
+DEFAULT_LLM_MODEL = os.getenv("GOOGLE_LLM_MODEL", "gemini-3.5-flash-lite")
+
+
+def _extract_text(content: Any) -> str:
+    """LangChain AIMessage.content(str 또는 content block list)에서 순수 텍스트만 추출합니다."""
+    if isinstance(content, str):
+        return content.strip()
+    if isinstance(content, list):
+        parts: List[str] = []
+        for block in content:
+            if isinstance(block, str):
+                parts.append(block)
+            elif isinstance(block, dict) and block.get("type") == "text":
+                parts.append(str(block.get("text", "")))
+        return "\n".join(p.strip() for p in parts if p and p.strip()).strip()
+    return str(content).strip()
 
 
 def _get_llm(temperature: float = 0.4) -> ChatGoogleGenerativeAI:
@@ -288,7 +303,7 @@ class GameSessionManager:
                     HumanMessage(content=user_prompt),
                 ]
             )
-            return {"suspect_reply": str(response.content).strip()}
+            return {"suspect_reply": _extract_text(response.content)}
 
         def contradiction_analyst(state: InterrogationGraphState) -> Dict[str, Any]:
             session = manager.get_session(state["session_id"])

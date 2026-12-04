@@ -16,7 +16,7 @@ from langchain_core.documents import Document
 
 logger = logging.getLogger(__name__)
 
-DEFAULT_EMBEDDING_MODEL = os.getenv("GOOGLE_EMBEDDING_MODEL", "models/text-embedding-004")
+DEFAULT_EMBEDDING_MODEL = os.getenv("GOOGLE_EMBEDDING_MODEL", "models/gemini-embedding-001")
 DEFAULT_CHROMA_ROOT = os.getenv("CHROMA_PERSIST_DIR", "./chroma_cases")
 
 
@@ -86,7 +86,6 @@ class SessionEvidenceStore:
             except Exception as exc:
                 logger.warning("Chroma 검색 실패, 키워드 폴백 사용: %s", exc)
 
-        # 키워드 토큰 매칭 폴백
         tokens = [tok for tok in re.findall(r"[가-힣a-zA-Z0-9#]+", query.lower()) if len(tok) >= 2]
         scored = []
         for idx, doc in enumerate(self._records):
